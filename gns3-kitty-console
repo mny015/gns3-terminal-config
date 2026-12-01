@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+host=${1:?Missing GNS3 host}
+port=${2:?Missing GNS3 port}
+name=${3:-"GNS3-$port"}
+
+runtime="${XDG_RUNTIME_DIR:-/tmp}"
+address="unix:${runtime}/gns3-kitty-$(id -u).sock"
+lock="${runtime}/gns3-kitty-$(id -u).lock"
+log="${runtime}/gns3-kitty-$(id -u).log"
+
+exec 9>"$lock"
+flock -w 10 9
+
+if kitty @ --to "$address" ls >/dev/null 2>&1; then
+    kitty @ --to "$address" launch \
+        --type=tab \
+        --tab-title "$name" \
+        --hold telnet "$host" "$port" >/dev/null
+else
+    (
+        exec 9>&-
+        kitty --config "$HOME/.config/kitty/gns3.conf" \
+            --listen-on "$address" \
+            --title "$name" \
+            --hold telnet "$host" "$port" >"$log" 2>&1
+    ) &
+
+    for ((i=0; i<50; i++)); do
+        if kitty @ --to "$address" ls >/dev/null 2>&1; then
+            exit 0
+        fi
+        sleep 0.1
+    done
+
+    echo "Failed to start GNS3 console. See $log" >&2
+    exit 1
+fi
